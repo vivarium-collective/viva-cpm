@@ -21,7 +21,8 @@ import numpy as np  # noqa: E402
 from matplotlib.backends.backend_agg import FigureCanvasAgg  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
 from matplotlib.collections import LineCollection  # noqa: E402
-from matplotlib.colors import to_rgba  # noqa: E402
+from matplotlib.cm import ScalarMappable
+from matplotlib.colors import Normalize, to_rgba  # noqa: E402
 from matplotlib.patches import Patch  # noqa: E402
 from PIL import Image  # noqa: E402
 
@@ -51,25 +52,30 @@ def _type_color(code, overrides):
 # --------------------------------------------------------------------------- #
 # capture
 # --------------------------------------------------------------------------- #
-def _frame(world, step):
+def _frame(world, step, field_fn=None):
     nx, ny, nz = world.dims()
-    return {"dims": [nx, ny, nz], "labels": list(world.snapshot()),
-            "cell_types": list(world.cell_types()), "step": step}
+    fr = {"dims": [nx, ny, nz], "labels": list(world.snapshot()),
+          "cell_types": list(world.cell_types()), "step": step}
+    if field_fn is not None:
+        fr["field"] = [float(v) for v in field_fn(world)]
+    return fr
 
 
-def capture_frames(world, n_steps, *, stride=1, step_fn=None):
+def capture_frames(world, n_steps, *, stride=1, step_fn=None, field_fn=None):
     """Step ``world`` ``n_steps`` times, recording a frame at step 0, every
     ``stride`` steps, and the final step. ``step_fn(world)`` replaces the default
-    ``world.step(1)`` (e.g. to drive a field + chemotaxis update each step)."""
+    ``world.step(1)`` (e.g. to drive a field + chemotaxis update each step).
+    ``field_fn(world)`` -> flat per-site scalars (same ``x + y*nx + z*nx*ny``
+    layout and length as ``labels``) is recorded as ``frame["field"]``."""
     stride = max(1, int(stride))
-    frames = [_frame(world, 0)]
+    frames = [_frame(world, 0, field_fn)]
     for k in range(1, n_steps + 1):
         if step_fn is None:
             world.step(1)
         else:
             step_fn(world)
         if k % stride == 0 or k == n_steps:
-            frames.append(_frame(world, k))
+            frames.append(_frame(world, k, field_fn))
     return frames
 
 
@@ -103,6 +109,21 @@ def _mode_raster(stack, kmax):
     for k in range(kmax + 1):
         counts[k] = (stack == k).sum(axis=0)
     return counts.argmax(axis=0).astype(stack.dtype)
+
+
+def _field_raster(frame, z=None):
+    """``(ny, nx)`` float slice of ``frame["field"]`` for plane ``z``."""
+    nx, ny, nz = frame["dims"]
+    if nz == 1:
+        z = 0
+    elif z is None:
+        z = nz // 2
+    if not 0 <= z < nz:
+        raise ValueError(f"z={z} out of range for nz={nz}")
+    arr = np.asarray(frame["field"], dtype=float)
+    if arr.size != nx * ny * nz:
+        raise ValueError(f"field length {arr.size} != nx*ny*nz = {nx * ny * nz}")
+    return arr.reshape(nz, ny, nx)[z]
 
 
 def _rasters(frames, i, z, window):
@@ -145,6 +166,22 @@ def _draw_voxels(ax, tr, idr, colors, extent, res):
     if segs:
         ax.add_collection(LineCollection(segs, colors="#222222", linewidths=0.35,
                                          alpha=0.5, zorder=2))
+
+
+def _draw_field(ax, fr, idr, tr, colors, extent, res, norm, cmap, cell_fill):
+    """Field heatmap background, optional faint per-type fill, cell outlines on top."""
+    ax.imshow(fr, origin="lower", extent=extent, interpolation="nearest",
+              cmap=cmap, norm=norm, zorder=1)
+    if cell_fill:
+        ny, nx = tr.shape
+        rgba = np.zeros((ny, nx, 4))
+        for code, c in colors.items():
+            rgba[tr == code] = to_rgba(c, alpha=0.25)
+        ax.imshow(rgba, origin="lower", extent=extent, interpolation="nearest", zorder=2)
+    segs = _boundary_segments(idr, res)
+    if segs:
+        ax.add_collection(LineCollection(segs, colors="#ffffff", linewidths=0.5,
+                                         alpha=0.9, zorder=3))
 
 
 # --------------------------------------------------------------------------- #
@@ -246,7 +283,8 @@ def _fig_to_datauri(fig) -> str:
 # assembly + public entry
 # --------------------------------------------------------------------------- #
 def _render(frames, *, type_names, type_colors, res, z, title, max_frames,
-            smooth_window, time_label, slider_prefix):
+            smooth_window, time_label, slider_prefix, field_cmap="magma",
+            field_vmin=None, field_vmax=None, field_label=None, field_cell_fill=False):
     nx, ny, _ = frames[0]["dims"]
     extent = [0.0, nx * res, 0.0, ny * res]
     idx = decimate_indices(len(frames), max_frames)
@@ -268,11 +306,31 @@ def _render(frames, *, type_names, type_colors, res, z, title, max_frames,
         fig.legend(handles=handles, loc="lower center", ncol=min(len(codes), 6),
                    frameon=False, fontsize=9, title="Cell type", title_fontsize=9,
                    bbox_to_anchor=(0.5, 0.0))
+    norm = None
+    if any("field" in f for f in frames):
+        # One global color scale across the whole movie (no per-frame rescale).
+        allv = np.concatenate([np.asarray(f["field"], dtype=float)
+                               for f in frames if "field" in f])
+        lo = float(allv.min()) if field_vmin is None else float(field_vmin)
+        hi = float(allv.max()) if field_vmax is None else float(field_vmax)
+        if hi <= lo:
+            hi = lo + 1.0
+        norm = Normalize(vmin=lo, vmax=hi)
+        fig.subplots_adjust(right=0.85)
+        cax = fig.add_axes([0.875, 0.17, 0.025, 0.73])
+        cb = fig.colorbar(ScalarMappable(norm=norm, cmap=field_cmap), cax=cax)
+        cb.ax.tick_params(labelsize=8)
+        if field_label:
+            cb.set_label(field_label, fontsize=9)
     uris, labels = [], []
     for i in idx:
         ax.clear()
         tr, idr = _rasters(frames, i, z, smooth_window)
-        _draw_voxels(ax, tr, idr, colors, extent, res)
+        if norm is not None and "field" in frames[i]:
+            _draw_field(ax, _field_raster(frames[i], z), idr, tr, colors, extent, res,
+                        norm, field_cmap, field_cell_fill)
+        else:
+            _draw_voxels(ax, tr, idr, colors, extent, res)
         ax.set_xlim(extent[0], extent[1])
         ax.set_ylim(extent[2], extent[3])
         ax.set_aspect("equal")
@@ -289,7 +347,9 @@ def _render(frames, *, type_names, type_colors, res, z, title, max_frames,
 def cpm_flipbook(frames, *, type_names=None, type_colors=None, grid_resolution_um=1.0,
                  z=None, title="CPM spatial playback", max_frames=MAX_FRAMES,
                  smooth_window=0, time_label=None, budget=2_450_000,
-                 slider_prefix=None) -> Flipbook:
+                 slider_prefix=None, field_cmap="magma", field_vmin=None,
+                 field_vmax=None, field_label=None,
+                 field_cell_fill=False) -> Flipbook:
     """Assemble ``frames`` (from :func:`capture_frames`) into a :class:`Flipbook`.
 
     ``z`` picks the slice of a 3D lattice (default mid-plane ``nz // 2``; ignored
@@ -299,7 +359,14 @@ def cpm_flipbook(frames, *, type_names=None, type_colors=None, grid_resolution_u
     decimated to ``max_frames``, then halved (floor 2, RuntimeWarning) until the
     HTML is under ``budget`` bytes, warning (RuntimeWarning) whenever frames are
     dropped to fit. ``slider_prefix`` defaults to "step: ", or "" when
-    ``time_label`` is given."""
+    ``time_label`` is given.
+
+    When frames carry a ``"field"`` array (``capture_frames(..., field_fn=...)``)
+    it is drawn as a heatmap (``field_cmap``) behind cell edge outlines, with a
+    colorbar labelled ``field_label``. The color scale is ``field_vmin`` /
+    ``field_vmax`` (default: global min/max over all frames, stable across the
+    movie). ``field_cell_fill=True`` adds a faint per-type fill under the
+    outlines. Without any field the cell-type voxel render is used unchanged."""
     frames = list(frames)
     if not frames:
         raise ValueError("cpm_flipbook needs at least one frame")
@@ -313,7 +380,9 @@ def cpm_flipbook(frames, *, type_names=None, type_colors=None, grid_resolution_u
         fb = _render(frames, type_names=type_names, type_colors=type_colors,
                      res=float(grid_resolution_um), z=z, title=title, max_frames=mf,
                      smooth_window=smooth_window, time_label=time_label,
-                     slider_prefix=slider_prefix)
+                     slider_prefix=slider_prefix, field_cmap=field_cmap,
+                     field_vmin=field_vmin, field_vmax=field_vmax,
+                     field_label=field_label, field_cell_fill=field_cell_fill)
         size = len(fb.to_html().encode())
         if size < budget:
             if mf < requested:

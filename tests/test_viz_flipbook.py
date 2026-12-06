@@ -1,4 +1,7 @@
 """viva_cpm.viz flipbook: real Worlds, no mocks."""
+import base64
+import io
+
 import numpy as np
 import pytest
 
@@ -122,3 +125,89 @@ def test_warns_when_frames_dropped_and_validates_max_frames():
     assert 2 <= len(fb) < 8
     with pytest.raises(ValueError):
         cpm_flipbook(frames, max_frames=0)
+
+
+# ---------------------------------------------------------------- field ----
+def _field_frames(vals_per_frame, w=None):
+    """Frames over an 8x8 world; field = stripe at x=6 high, rest low (scaled per frame)."""
+    w, _ = _two_cell_8x8()
+    out = []
+    for k, hi in enumerate(vals_per_frame):
+        f = capture_frames(w, 0)[0]
+        arr = np.zeros((8, 8))
+        arr[:, 6] = hi
+        f = dict(f, field=arr.ravel().tolist(), step=k)
+        out.append(f)
+    return out
+
+
+def _decode(fb, k):
+    from PIL import Image
+    uri = fb.frames[k].split(",", 1)[1]
+    return np.asarray(Image.open(io.BytesIO(base64.b64decode(uri))).convert("RGB")).astype(int)
+
+
+def test_capture_frames_field_fn_and_backcompat():
+    w, _ = _two_cell_8x8()
+    frames = capture_frames(w, 2, field_fn=lambda ww: [0.5] * 64)
+    assert len(frames) == 3
+    for f in frames:
+        assert len(f["field"]) == 64
+    assert all("field" not in f for f in capture_frames(w, 2))
+
+
+def test_field_flipbook_draws_heatmap():
+    frames = _field_frames([1.0, 1.0])
+    fb = cpm_flipbook(frames, field_vmin=0.0, field_vmax=1.0, field_label="cAMP")
+    assert isinstance(fb, Flipbook) and len(fb) == 2
+    html = fb.to_html()
+    assert "plotly" not in html.lower() and "<script src=" not in html
+    assert "http://" not in html and "https://" not in html
+    img = _decode(fb, 0)
+    h, wd = img.shape[:2]
+    # Locate the axes by scanning for the field colors: stripe (bright) vs background (dark).
+    # Pick a pixel row in the lower-middle of the panel away from cells (cells sit at y 1-2, 4-5).
+    row = int(h * 0.74)
+    cols = img[row]
+    dark = np.where((cols.sum(axis=1) < 120))[0]
+    bright = np.where((cols[:, 0] > 200) & (cols[:, 1] > 150))[0]
+    assert dark.size > 0 and bright.size > 0, "heatmap did not render both extremes"
+    assert not np.array_equal(img[row, dark[0]], img[row, bright[0]])
+
+
+def test_field_color_scale_stable_across_frames():
+    # Frame 0 peaks at 1.0, frame 1 peaks at 0.5. With the global scale, a site holding
+    # 0.5 must have the same RGB in both frames; per-frame rescale would not.
+    frames = _field_frames([1.0, 0.5])
+    # make a common site (x=6) 0.5 only in frame 1; add a x=3 column of 0.5 to both
+    for f in frames:
+        a = np.asarray(f["field"]).reshape(8, 8)
+        a[:, 3] = 0.5
+        f["field"] = a.ravel().tolist()
+    fb = cpm_flipbook(frames)  # global min/max -> 0..1
+    a, b = _decode(fb, 0), _decode(fb, 1)
+    assert a.shape == b.shape
+    h = a.shape[0]
+    row = int(h * 0.74)
+    # x=3 column colour: find a pixel in row that is identical in both frames and mid-valued
+    diff_cols = np.where((a[row] != b[row]).any(axis=1))[0]
+    same_cols = np.where((a[row] == b[row]).all(axis=1))[0]
+    assert same_cols.size > 0
+    # The stripe (1.0 vs 0.5) must differ between frames; x=3 (0.5) region must not all differ.
+    assert diff_cols.size > 0
+    # Frame 1's stripe (0.5) must be exactly the colour of frame 0's x=3 column (0.5).
+    c_half = b[row, diff_cols[diff_cols.size // 2]]
+    assert (a[row][same_cols] == c_half).all(axis=1).any()
+    # Explicit scale check: explicit vmin/vmax equals the auto global result.
+    fb2 = cpm_flipbook(frames, field_vmin=0.0, field_vmax=1.0)
+    assert np.array_equal(_decode(fb2, 0), a) and np.array_equal(_decode(fb2, 1), b)
+    # Differing vmax changes rendering (scale is actually applied)
+    fb3 = cpm_flipbook(frames, field_vmin=0.0, field_vmax=2.0)
+    assert not np.array_equal(_decode(fb3, 0), a)
+
+
+def test_field_cell_fill_changes_render():
+    frames = _field_frames([1.0])
+    a = _decode(cpm_flipbook(frames, field_vmin=0, field_vmax=1), 0)
+    b = _decode(cpm_flipbook(frames, field_vmin=0, field_vmax=1, field_cell_fill=True), 0)
+    assert not np.array_equal(a, b)
