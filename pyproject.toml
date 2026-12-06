@@ -34,10 +34,10 @@ ftu = ["numpy", "matplotlib"]
 # Spatial-movie rendering (viva_cpm.viz): server-rendered PNG flipbook.
 viz = ["matplotlib", "numpy", "pillow"]
 # Everything, for running the full demo suite.
-all = ["viva-cpm[sbml,ftu]"]
+all = ["viva-cpm[sbml,ftu,viz]"]
 # Test tooling — pytest plus the optional stacks the test suite exercises
-# (SBML subcell, FTU). CI installs `.[dev]`, so pytest must live here.
-dev = ["pytest>=7", "viva-cpm[sbml,ftu]"]
+# (SBML subcell, FTU, viz flipbook). CI installs `.[dev]`, so pytest must live here.
+dev = ["pytest>=7", "viva-cpm[sbml,ftu,viz]"]
 
 [project.urls]
 Homepage = "https://github.com/vivarium-collective/viva-cpm"

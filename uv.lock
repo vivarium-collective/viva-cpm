@@ -2060,6 +2060,7 @@ all = [
     { name = "libroadrunner" },
     { name = "matplotlib" },
     { name = "numpy" },
+    { name = "pillow" },
     { name = "tellurium" },
     { name = "viva-tellurium" },
 ]
@@ -2067,6 +2068,7 @@ dev = [
     { name = "libroadrunner" },
     { name = "matplotlib" },
     { name = "numpy" },
+    { name = "pillow" },
     { name = "pytest" },
     { name = "tellurium" },
     { name = "viva-tellurium" },
@@ -2101,8 +2103,8 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=7" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "tellurium", marker = "extra == 'sbml'", specifier = ">=2.2" },
-    { name = "viva-cpm", extras = ["sbml", "ftu"], marker = "extra == 'all'" },
-    { name = "viva-cpm", extras = ["sbml", "ftu"], marker = "extra == 'dev'" },
+    { name = "viva-cpm", extras = ["sbml", "ftu", "viz"], marker = "extra == 'all'" },
+    { name = "viva-cpm", extras = ["sbml", "ftu", "viz"], marker = "extra == 'dev'" },
     { name = "viva-tellurium", marker = "extra == 'sbml'", git = "https://github.com/vivarium-collective/viva-tellurium.git?branch=main" },
 ]
 provides-extras = ["sbml", "ftu", "viz", "all", "dev"]
