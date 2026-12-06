@@ -102,4 +102,23 @@ def test_budget_forces_decimation():
     with pytest.warns(RuntimeWarning):
         small = cpm_flipbook(frames, max_frames=12, budget=1000)
     assert len(full) == 12
-    assert 2 <= len(small) < len(full)
+    assert len(small) == 2
+
+
+def test_time_label_drops_step_prefix():
+    w, _ = _two_cell_8x8()
+    fb = cpm_flipbook(capture_frames(w, 2), time_label=lambda f: f"t={f['step']} h")
+    html = fb.to_html()
+    assert "step: " not in html and "t=1 h" in html
+
+
+def test_warns_when_frames_dropped_and_validates_max_frames():
+    w, _ = _two_cell_8x8()
+    frames = capture_frames(w, 7)
+    one = len(cpm_flipbook(frames[:1]).to_html().encode())
+    full = len(cpm_flipbook(frames, max_frames=8).to_html().encode())
+    with pytest.warns(RuntimeWarning):
+        fb = cpm_flipbook(frames, max_frames=8, budget=(one + full) // 2)
+    assert 2 <= len(fb) < 8
+    with pytest.raises(ValueError):
+        cpm_flipbook(frames, max_frames=0)

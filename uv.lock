@@ -2080,6 +2080,11 @@ sbml = [
     { name = "tellurium" },
     { name = "viva-tellurium" },
 ]
+viz = [
+    { name = "matplotlib" },
+    { name = "numpy" },
+    { name = "pillow" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -2088,7 +2093,10 @@ requires-dist = [
     { name = "libroadrunner", marker = "extra == 'sbml'", specifier = ">=2.9" },
     { name = "matplotlib" },
     { name = "matplotlib", marker = "extra == 'ftu'" },
+    { name = "matplotlib", marker = "extra == 'viz'" },
     { name = "numpy", marker = "extra == 'ftu'" },
+    { name = "numpy", marker = "extra == 'viz'" },
+    { name = "pillow", marker = "extra == 'viz'" },
     { name = "process-bigraph", specifier = ">=1.8.5" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=7" },
     { name = "pyyaml", specifier = ">=6.0" },
@@ -2097,7 +2105,7 @@ requires-dist = [
     { name = "viva-cpm", extras = ["sbml", "ftu"], marker = "extra == 'dev'" },
     { name = "viva-tellurium", marker = "extra == 'sbml'", git = "https://github.com/vivarium-collective/viva-tellurium.git?branch=main" },
 ]
-provides-extras = ["sbml", "ftu", "all", "dev"]
+provides-extras = ["sbml", "ftu", "viz", "all", "dev"]
 
 [[package]]
 name = "viva-emitters"

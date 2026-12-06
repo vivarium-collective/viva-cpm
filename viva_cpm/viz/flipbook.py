@@ -17,10 +17,9 @@ import io
 import json
 import warnings
 
-import matplotlib
-matplotlib.use("Agg")  # headless
-import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
+from matplotlib.backends.backend_agg import FigureCanvasAgg  # noqa: E402
+from matplotlib.figure import Figure  # noqa: E402
 from matplotlib.collections import LineCollection  # noqa: E402
 from matplotlib.colors import to_rgba  # noqa: E402
 from matplotlib.patches import Patch  # noqa: E402
@@ -247,7 +246,7 @@ def _fig_to_datauri(fig) -> str:
 # assembly + public entry
 # --------------------------------------------------------------------------- #
 def _render(frames, *, type_names, type_colors, res, z, title, max_frames,
-            smooth_window, time_label):
+            smooth_window, time_label, slider_prefix):
     nx, ny, _ = frames[0]["dims"]
     extent = [0.0, nx * res, 0.0, ny * res]
     idx = decimate_indices(len(frames), max_frames)
@@ -255,7 +254,10 @@ def _render(frames, *, type_names, type_colors, res, z, title, max_frames,
     colors = {c: _type_color(c, type_colors) for c in codes}
     names = type_names or {}
 
-    fig, ax = plt.subplots(1, 1, figsize=(5.8, 5.3), dpi=_DPI)
+    # Figure + Agg canvas (no pyplot): no global backend or figure registry touched.
+    fig = Figure(figsize=(5.8, 5.3), dpi=_DPI)
+    FigureCanvasAgg(fig)
+    ax = fig.add_subplot(1, 1, 1)
     fig.subplots_adjust(left=0.08, right=0.985, top=0.9, bottom=0.17)
     fig.suptitle(title, fontsize=12, y=0.975)
     time_text = fig.text(0.985, 0.955, "", ha="right", va="top", fontsize=9.5,
@@ -266,30 +268,28 @@ def _render(frames, *, type_names, type_colors, res, z, title, max_frames,
         fig.legend(handles=handles, loc="lower center", ncol=min(len(codes), 6),
                    frameon=False, fontsize=9, title="Cell type", title_fontsize=9,
                    bbox_to_anchor=(0.5, 0.0))
-    try:
-        uris, labels = [], []
-        for i in idx:
-            ax.clear()
-            tr, idr = _rasters(frames, i, z, smooth_window)
-            _draw_voxels(ax, tr, idr, colors, extent, res)
-            ax.set_xlim(extent[0], extent[1])
-            ax.set_ylim(extent[2], extent[3])
-            ax.set_aspect("equal")
-            ax.set_xlabel("x (µm)", fontsize=9)
-            ax.set_ylabel("y (µm)", fontsize=9)
-            ax.tick_params(labelsize=8)
-            lab = str(time_label(frames[i]) if time_label else frames[i].get("step", i))
-            time_text.set_text(lab)
-            uris.append(_fig_to_datauri(fig))
-            labels.append(lab)
-    finally:
-        plt.close(fig)
-    return Flipbook(uris, labels, title)
+    uris, labels = [], []
+    for i in idx:
+        ax.clear()
+        tr, idr = _rasters(frames, i, z, smooth_window)
+        _draw_voxels(ax, tr, idr, colors, extent, res)
+        ax.set_xlim(extent[0], extent[1])
+        ax.set_ylim(extent[2], extent[3])
+        ax.set_aspect("equal")
+        ax.set_xlabel("x (µm)", fontsize=9)
+        ax.set_ylabel("y (µm)", fontsize=9)
+        ax.tick_params(labelsize=8)
+        lab = str(time_label(frames[i]) if time_label else frames[i].get("step", i))
+        time_text.set_text(lab)
+        uris.append(_fig_to_datauri(fig))
+        labels.append(lab)
+    return Flipbook(uris, labels, title, slider_prefix=slider_prefix)
 
 
 def cpm_flipbook(frames, *, type_names=None, type_colors=None, grid_resolution_um=1.0,
                  z=None, title="CPM spatial playback", max_frames=MAX_FRAMES,
-                 smooth_window=0, time_label=None, budget=2_450_000) -> Flipbook:
+                 smooth_window=0, time_label=None, budget=2_450_000,
+                 slider_prefix=None) -> Flipbook:
     """Assemble ``frames`` (from :func:`capture_frames`) into a :class:`Flipbook`.
 
     ``z`` picks the slice of a 3D lattice (default mid-plane ``nz // 2``; ignored
@@ -297,17 +297,28 @@ def cpm_flipbook(frames, *, type_names=None, type_colors=None, grid_resolution_u
     override the Okabe-Ito palette / legend labels. ``time_label(frame) -> str``
     sets the per-frame label (default: the frame's ``step``). Frames are
     decimated to ``max_frames``, then halved (floor 2, RuntimeWarning) until the
-    HTML is under ``budget`` bytes."""
+    HTML is under ``budget`` bytes, warning (RuntimeWarning) whenever frames are
+    dropped to fit. ``slider_prefix`` defaults to "step: ", or "" when
+    ``time_label`` is given."""
     frames = list(frames)
     if not frames:
         raise ValueError("cpm_flipbook needs at least one frame")
-    mf = max_frames
+    if max_frames < 1:
+        raise ValueError("max_frames must be >= 1")
+    if slider_prefix is None:
+        slider_prefix = "" if time_label else "step: "
+    mf = min(max_frames, len(frames))
+    requested = mf
     while True:
         fb = _render(frames, type_names=type_names, type_colors=type_colors,
                      res=float(grid_resolution_um), z=z, title=title, max_frames=mf,
-                     smooth_window=smooth_window, time_label=time_label)
+                     smooth_window=smooth_window, time_label=time_label,
+                     slider_prefix=slider_prefix)
         size = len(fb.to_html().encode())
         if size < budget:
+            if mf < requested:
+                warnings.warn(f"CPM flipbook decimated to {mf} of {requested} frames "
+                              f"to fit budget {budget} B", RuntimeWarning)
             return fb
         if mf <= 2:
             warnings.warn(f"CPM flipbook still {size} B at 2 frames (budget {budget}); "
