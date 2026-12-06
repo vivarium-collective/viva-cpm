@@ -31,6 +31,8 @@ dependencies = [
 sbml = ["libroadrunner>=2.9", "tellurium>=2.2", "viva-tellurium"]
 # Human Reference Atlas FTU illustration -> CPM conversion (viva_cpm.ftu).
 ftu = ["numpy", "matplotlib"]
+# Spatial-movie rendering (viva_cpm.viz): server-rendered PNG flipbook.
+viz = ["matplotlib", "numpy", "pillow"]
 # Everything, for running the full demo suite.
 all = ["viva-cpm[sbml,ftu]"]
 # Test tooling — pytest plus the optional stacks the test suite exercises
