@@ -238,6 +238,13 @@ class CPMProcess(Process):
             # (a bare ``map[..]`` apply ignores keys absent from the prior map).
             "field_at_cell": "overwrite[map[float]]",
             "neighbor_secretory": "overwrite[map[integer]]",
+            # A per-tick 2-D (ny, nx) raster of the cell TYPE occupying each
+            # lattice site (0 = medium). This is the spatial field a viewer needs
+            # to SEE the lattice sort: the workbench connector's fetch_frames /
+            # render_movie extract it from the run store (no capture process), and
+            # a process-bigraph Visualization Step can render it. Emitted for 2-D
+            # lattices (nz == 1); omitted otherwise.
+            "type_field": "overwrite[array]",
         }
         if self.aggregate_types:
             out["n_propagules"] = "overwrite[integer]"
@@ -322,4 +329,14 @@ class CPMProcess(Process):
             result["fate_counts"] = {str(t): c for t, c in
                                      metrics.fate_counts(self.world).items()}
             result["viable_biomass"] = metrics.viable_biomass(self.world)
+        # 2-D type raster for spatial movies: cell TYPE at each lattice site
+        # (0 = medium), shape (ny, nx). Reconstructed from the label snapshot +
+        # per-cell types (reuses what metrics already compute). 2-D lattices only.
+        nx, ny, nz = self.dims
+        if nz == 1:
+            lab = self.world.snapshot()
+            result["type_field"] = [
+                [int(types[s]) if 0 <= s < n else 0 for s in lab[y * nx:(y + 1) * nx]]
+                for y in range(ny)
+            ]
         return result
