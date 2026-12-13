@@ -43,3 +43,38 @@ def test_type_field_omitted_for_3d_lattice():
     core = pb.allocate_core()
     proc = CPMProcess({"spec": spec3d, "mcs_per_update": 1}, core=core)
     assert "type_field" not in proc.update({}, 1.0)  # raster is 2-D only
+
+
+def test_cell_sorting_demo_registers_builds_and_runs():
+    # The registered demo composite list_composites discovers, so a fresh
+    # "run something with cpm" lands instead of a dead end (§2.4).
+    import numpy as np
+
+    import viva_cpm  # noqa: F401 — importing the package registers the generator
+    from process_bigraph.composite_generator import _REGISTRY, discover_generators
+    from viva_cpm.composites.cell_sorting import cell_sorting_document
+
+    if not _REGISTRY:
+        discover_generators()
+    assert any("cell_sorting" in k for k in _REGISTRY)
+
+    comp = pb.Composite({"state": cell_sorting_document(j_ld=11.0)}, core=pb.allocate_core())
+    comp.run(5)
+    tf = np.array(comp.state["type_field"])
+    assert tf.shape == (40, 40)                       # the top-level raster the run records
+    assert set(tf.flatten().tolist()) <= {0, 1, 2}    # medium + dark + light only
+    assert {1, 2} <= set(tf.flatten().tolist())       # both cell types are present
+
+
+def test_cell_sorting_j_ld_is_a_runtime_parameter():
+    # j_ld is a run_simulation override (the differential-adhesion knob): it lands
+    # on the dark-light contact entry so a run can mix vs sort.
+    from viva_cpm.composites.cell_sorting import _DARK, _LIGHT, cell_sorting_document
+
+    def dark_light_j(doc):
+        for c in doc["cpm"]["config"]["spec"]["contact"]:
+            if {c["a"], c["b"]} == {_DARK, _LIGHT}:
+                return c["j"]
+
+    assert dark_light_j(cell_sorting_document(j_ld=3.0)) == 3.0
+    assert dark_light_j(cell_sorting_document(j_ld=20.0)) == 20.0
