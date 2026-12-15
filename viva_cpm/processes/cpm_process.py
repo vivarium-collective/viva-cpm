@@ -282,8 +282,8 @@ class CPMProcess(Process):
                             counts[b] += 1; seen[b].add(a)
         return counts
 
-    def update(self, state, interval):
-        fates = (state or {}).get("fates") or {}
+    def update(self, inputs, interval):
+        fates = (inputs or {}).get("fates") or {}
         for cid_key, t in fates.items():
             cid = int(cid_key)
             if t and cid > 0:

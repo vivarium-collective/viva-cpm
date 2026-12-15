@@ -43,7 +43,7 @@ class ReceptorSubcell(Process):
         ch = c ** self.hill
         return ch / (self.kd ** self.hill + ch)
 
-    def update(self, state, interval):
-        theta = self.occupancy(float((state or {}).get("ligand", 0.0)))
+    def update(self, inputs, interval):
+        theta = self.occupancy(float((inputs or {}).get("ligand", 0.0)))
         fate = self.activated_type if theta >= self.activate_occupancy else self.naive_type
         return {"fate": fate}

@@ -29,7 +29,7 @@ class SBMLSubcell(Process):
     def outputs(self):
         return {"state": "overwrite[float]"}
 
-    def update(self, state, interval):
-        ligand = float((state or {}).get("ligand", 0.0)) * self.scale
+    def update(self, inputs, interval):
+        ligand = float((inputs or {}).get("ligand", 0.0)) * self.scale
         out = self._tp.update({"species": {self.ligand_species: ligand}}, interval)
         return {"state": float(out["species"][self.state_species])}
