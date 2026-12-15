@@ -24,9 +24,11 @@ class BooleanSubcell(Process):
     def outputs(self):
         return {"fate": "overwrite[integer]"}
 
-    def update(self, state, interval):
-        s = float((state or {}).get("state", 1.0))
+    def update(self, inputs, interval):
+        s = float((inputs or {}).get("state", 1.0))
         if s >= self.thresh:
+            # 0 = no differentiation this step: the cell stays its current type.
+            # goblet/absorptive are only emitted once stemness drops below thresh.
             return {"fate": 0}
-        neigh = float((state or {}).get("neighbor_secretory", 0))
+        neigh = float((inputs or {}).get("neighbor_secretory", 0))
         return {"fate": self.goblet if neigh == 0 else self.absorptive}

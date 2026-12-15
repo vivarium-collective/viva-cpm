@@ -59,8 +59,8 @@ class AdaptiveReceptorSubcell(Process):
         response = max(0.0, theta - float(m_prev))
         return theta, m_new, response
 
-    def update(self, state, interval):
-        s = state or {}
+    def update(self, inputs, interval):
+        s = inputs or {}
         _, m_new, response = self.signal(s.get("ligand", 0.0), s.get("m_prev", 0.0))
         fate = self.activated_type if response >= self.activate_occupancy else self.naive_type
         return {"fate": fate, "m": m_new}
